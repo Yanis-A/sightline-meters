@@ -6,8 +6,8 @@ use crate::domain::visuals::{InstanceId, RowMode, VisualKind};
 use crate::infra::capture::{CaptureControl, CaptureView};
 use crate::persistence::layouts::{Fits, LayoutEntry, LayoutName, LayoutSource, grouped};
 use crate::persistence::settings::{
-    BarAlignment, BarHeight, SettingsHandle, ThemeChoice, ThemeName, ThemeRecipe, ThemeStyle,
-    UiSettings, VisualFrameRate, VisualRow, clamp_bar_height,
+    BarAlignment, BarHeight, ColourVision, SettingsHandle, ThemeChoice, ThemeName, ThemeRecipe,
+    ThemeStyle, UiSettings, VisualFrameRate, VisualRow, clamp_bar_height,
 };
 use crate::ui::outputs::{BarMonitorOption, BarOutputs};
 use crate::ui::theme;
@@ -222,6 +222,7 @@ pub enum ConfigMessage {
     ImportFlTheme,
     #[cfg(windows)]
     FollowFlToggled(bool),
+    ColourVisionChanged(ColourVision),
     VisualFrameRateChanged(VisualFrameRate),
     DecorationsToggled(bool),
     AlwaysOnTopToggled(bool),
@@ -429,6 +430,9 @@ impl ConfigPage {
             ConfigMessage::ImportFlTheme => self.import_fl_theme(),
             #[cfg(windows)]
             ConfigMessage::FollowFlToggled(on) => settings.edit(|s| s.follow_fl_theme = on),
+            ConfigMessage::ColourVisionChanged(vision) => {
+                settings.edit(|s| s.colour_vision = vision);
+            }
             ConfigMessage::VisualFrameRateChanged(rate) => {
                 settings.edit(|s| s.visual_frame_rate = rate);
             }
@@ -883,10 +887,19 @@ impl ConfigPage {
             let fl_studio = Some(self.render_fl_studio());
             #[cfg(not(windows))]
             let fl_studio: Option<Column<'_, ConfigMessage>> = None;
+            let vision = self.settings.borrow().data.colour_vision;
+            let vision = pick(
+                "Colour vision",
+                ColourVision::ALL,
+                vision,
+                ConfigMessage::ColourVisionChanged,
+            );
             form!(
                 row![picker, save_btn].spacing(theme::CONTROL_GAP);
                 row![save_as_input, save_as_btn].spacing(theme::CONTROL_GAP);
                 fl_studio;
+                vision;
+                note("Colours that stay apart for a type of colour blindness. Colours you set by hand on a visual stay as they are.");
                 colors;
             )
         };
@@ -1473,6 +1486,24 @@ mod title_tests {
         assert_eq!(
             title("Visuals", Some(RowMode::Window)),
             "Visuals \u{2014} Window"
+        );
+    }
+}
+
+#[cfg(test)]
+mod colour_vision_tests {
+    use super::*;
+    use crate::persistence::settings::ColourVision;
+
+    #[test]
+    fn the_colour_vision_picker_saves_the_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = SettingsHandle::load_from(dir.path());
+        let mut page = ConfigPage::new(CaptureControl::for_test(), settings.clone());
+        page.update(ConfigMessage::ColourVisionChanged(ColourVision::Tritanopia));
+        assert_eq!(
+            settings.borrow().data.colour_vision,
+            ColourVision::Tritanopia
         );
     }
 }

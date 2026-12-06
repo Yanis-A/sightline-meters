@@ -85,6 +85,12 @@ pub struct PaletteEditor {
     // Labels shown in place of the palette's leading ones.
     label_overrides: &'static [&'static str],
     scroll: ScrollGlow,
+    // What it shows when nothing is set by hand (the theme's or the colour vision
+    // mode's colours), which resets go back to and which is never saved.
+    base_colors: Vec<Color>,
+    base_positions: Vec<f32>,
+    base_spreads: Vec<f32>,
+    note: Option<&'static str>,
 }
 
 impl PaletteEditor {
@@ -99,7 +105,49 @@ impl PaletteEditor {
             only_first_visible: false,
             label_overrides: &[],
             scroll: ScrollGlow::default(),
+            base_colors: palette.defaults.to_vec(),
+            base_positions: palette.default_positions.to_vec(),
+            base_spreads: vec![1.0; palette.default_positions.len()],
+            note: None,
         }
+    }
+
+    /// Shows `base` (the defaults with `None`) as what nothing set by hand gives.
+    pub fn set_base(&mut self, base: Option<&PaletteSettings>) {
+        let ramp = self.palette.default_positions;
+        PaletteSettings::write_positions(base, ramp, &mut self.base_positions);
+        PaletteSettings::write_spreads(base, &mut self.base_spreads);
+        let stops: Vec<Color> = base.map(|base| base.stops().collect()).unwrap_or_default();
+        self.base_colors = if stops.len() == self.palette.defaults.len() {
+            stops
+        } else {
+            self.palette.defaults.to_vec()
+        };
+        self.colors.clone_from(&self.base_colors);
+        self.positions.clone_from(&self.base_positions);
+        self.spreads.clone_from(&self.base_spreads);
+        self.saved = None;
+    }
+
+    /// A line shown above the colours.
+    pub fn set_note(&mut self, note: Option<&'static str>) {
+        self.note = note;
+    }
+
+    pub fn note(&self) -> Option<&'static str> {
+        self.note
+    }
+
+    fn at_base(&self) -> bool {
+        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= EPSILON);
+        self.colors.len() == self.base_colors.len()
+            && self
+                .colors
+                .iter()
+                .zip(&self.base_colors)
+                .all(|(a, b)| colors_equal(*a, *b))
+            && near(&self.positions, &self.base_positions)
+            && near(&self.spreads, &self.base_spreads)
     }
 
     pub fn set_only_first_visible(&mut self, only: bool) {
@@ -131,8 +179,16 @@ impl PaletteEditor {
         self.settings().is_none()
     }
 
-    /// The stored form, or `None` while everything is default.
+    /// What to save, or `None` while it shows its base (the defaults unless set).
     pub fn settings(&self) -> Option<PaletteSettings> {
+        if self.at_base() {
+            return None;
+        }
+        self.shown()
+    }
+
+    /// What it shows, or `None` while that is the defaults.
+    pub fn shown(&self) -> Option<PaletteSettings> {
         PaletteSettings::from_state(&self.palette, &self.colors, &self.positions, &self.spreads)
     }
 
@@ -208,7 +264,7 @@ impl PaletteEditor {
             }
             PaletteEvent::ResetColor => {
                 if let Some(index) = self.active_index() {
-                    self.set_color(self.palette.defaults[index], None);
+                    self.set_color(self.base_colors[index], None);
                 }
                 true
             }
@@ -218,10 +274,9 @@ impl PaletteEditor {
             }
             PaletteEvent::Reset => {
                 self.active = None;
-                self.colors.copy_from_slice(self.palette.defaults);
-                self.positions
-                    .copy_from_slice(self.palette.default_positions);
-                self.spreads.fill(1.0);
+                self.colors.clone_from(&self.base_colors);
+                self.positions.clone_from(&self.base_positions);
+                self.spreads.clone_from(&self.base_spreads);
                 true
             }
         };
@@ -288,8 +343,15 @@ impl PaletteEditor {
         let pickers = self.visible_colors().iter().enumerate();
         let row = Row::with_children(pickers.map(|(i, &c)| self.color_picker(i, c)))
             .spacing(ui_theme::SECTION_GAP);
+        let note = self.note.map(|note| {
+            iced::widget::text(note)
+                .size(ui_theme::BODY_TEXT_SIZE)
+                .style(ui_theme::weak_text_style)
+                .into()
+        });
         Column::new()
             .spacing(ui_theme::SECTION_GAP)
+            .extend(note)
             .extend((!self.positions.is_empty()).then(|| Element::new(self)))
             .push(self.scroll.horizontal(row, PaletteEvent::HorizontalScroll))
             .extend(self.color_controls())

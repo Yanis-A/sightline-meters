@@ -3,10 +3,12 @@
 
 use super::{
     document::Document,
+    palette::PaletteSettings,
     schema::UiSettings,
     theme::{ThemeChoice, ThemeFile, ThemeName, ThemeStore},
     watch,
 };
+use crate::domain::visuals::VisualKind;
 use crate::util::{Notifier, set_if_changed};
 use std::{
     cell::{Ref, RefCell},
@@ -168,6 +170,13 @@ impl SettingsManager {
     /// colour vision mode laid over them.
     pub fn resolved_theme(&self) -> ThemeFile {
         self.shown_theme().shown(self.data.colour_vision)
+    }
+    /// What `kind` shows when the theme sets no palette for it: the recipe's or the
+    /// built-in colours, under the colour vision mode.
+    pub fn base_palette(&self, kind: VisualKind) -> Option<PaletteSettings> {
+        let mut theme = self.shown_theme().clone();
+        theme.palettes.remove(&kind);
+        theme.shown(self.data.colour_vision).palettes.remove(&kind)
     }
     /// Whether a theme shows over the user's own (FL Studio's, while FL is open).
     pub fn overlay_active(&self) -> bool {
