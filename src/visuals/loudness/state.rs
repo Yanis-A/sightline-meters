@@ -3,7 +3,8 @@
 
 use super::processor::{DEFAULT_FLOOR_DB, LoudnessSnapshot, Programme};
 use super::render::{
-    DB_RANGE, GUIDE_LEVELS, LEFT_PADDING, LoudnessParams, MeterFill, label_top, value_label_bounds,
+    DB_RANGE, GUIDE_LEVELS, LEFT_PADDING, LoudnessParams, MeterFill, PEAK_THICKNESS, PeakLine,
+    label_top, value_label_bounds,
 };
 use crate::dsp::ChannelPosition;
 use crate::persistence::settings::LoudnessSettings;
@@ -67,6 +68,8 @@ pub(crate) struct LoudnessState {
     geometry: crate::visuals::GeometryKey,
     last_click: Option<mouse::Click>,
     pub(in crate::visuals) reset_requested: bool,
+    // A danger peak is drawn thicker, so it reads without its colour.
+    pub(in crate::visuals) emphasise_danger: bool,
 }
 
 impl Default for LoudnessState {
@@ -89,6 +92,7 @@ impl Default for LoudnessState {
             geometry: crate::visuals::GeometryKey::new(),
             last_click: None,
             reset_requested: false,
+            emphasise_danger: false,
         };
         state.refresh();
         state
@@ -217,6 +221,10 @@ impl LoudnessState {
         .map(|(mode, side)| (mode, self.aggregate_channels(mode, side)))
     }
 
+    pub(in crate::visuals) fn set_emphasise_danger(&mut self, on: bool) {
+        self.emphasise_danger = on;
+    }
+
     fn meter_fill(&self, peak_db: f32, (mode, db): (MeterMode, f32)) -> MeterFill {
         let (_, thresholds) = scale(mode);
         let colors = &self.palette[PAL_LOW..];
@@ -226,7 +234,12 @@ impl LoudnessState {
             peak: (peak_db > DB_RANGE.0).then(|| {
                 let danger = peak_db >= thresholds[DANGER_THRESHOLD_INDEX];
                 let color = self.palette[if danger { PAL_DANGER } else { PAL_PEAK }];
-                (peak_db, color_to_rgba(color))
+                let wide = danger && self.emphasise_danger;
+                PeakLine {
+                    db: peak_db,
+                    color: color_to_rgba(color),
+                    thickness: PEAK_THICKNESS * if wide { 2.0 } else { 1.0 },
+                }
             }),
         }
     }
@@ -408,6 +421,22 @@ crate::visuals::visualization_widget!(
 mod tests {
     use super::*;
     use crate::dsp::MAX_AUDIO_CHANNELS;
+
+    #[test]
+    fn a_danger_peak_is_thicker_only_with_emphasis() {
+        let mut state = LoudnessState::default();
+        let mode = MeterMode::TruePeak;
+        let danger = scale(mode).1[DANGER_THRESHOLD_INDEX];
+        let thickness = |state: &LoudnessState, db: f32| {
+            state.meter_fill(db, (mode, db)).peak.unwrap().thickness
+        };
+        assert_eq!(thickness(&state, danger), 2.0);
+        state.set_emphasise_danger(true);
+        assert_eq!(thickness(&state, danger), 4.0);
+        assert_eq!(thickness(&state, danger - 3.0), 2.0);
+        state.set_emphasise_danger(false);
+        assert_eq!(thickness(&state, danger), 2.0);
+    }
 
     fn set_modes(state: &mut LoudnessState, left_mode: MeterMode, right_mode: MeterMode) {
         state.update_view_settings(&LoudnessSettings {
