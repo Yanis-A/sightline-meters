@@ -513,6 +513,61 @@ mod tests {
         assert_eq!(hexes(editor(&pane).colors().iter().copied()), DEUTAN_BANDS);
     }
 
+    fn edit_then_reset(settings: &SettingsHandle) {
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, settings);
+        let mut send =
+            |message| pane.handle(SettingsMessage::Waveform(message), &manager, settings);
+        send(Palette(Select(Some(0))));
+        send(Palette(Adjust(Alpha(0.5))));
+        send(Palette(Commit));
+        send(Palette(Reset));
+    }
+
+    fn waveform(snapshot: &crate::persistence::settings::Snapshot) -> Option<PaletteSettings> {
+        snapshot.theme.palettes.get(&VisualKind::Waveform).cloned()
+    }
+
+    #[test]
+    fn after_a_reset_turning_the_mode_off_redraws_the_visual() {
+        let (_dir, settings) = deuteranopia();
+        settings.take_change();
+        edit_then_reset(&settings);
+        settings.edit(|s| s.colour_vision = ColourVision::Typical);
+        let (old, new) = settings.take_change().unwrap();
+        assert_ne!(waveform(&old), waveform(&new));
+    }
+
+    #[test]
+    fn after_a_reset_leaving_a_recipe_theme_redraws_the_visual() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = SettingsHandle::load_from(dir.path());
+        settings.edit(|s| s.theme = crate::persistence::settings::ThemeName::new("Midnight blue"));
+        settings.take_change();
+        edit_then_reset(&settings);
+        settings.edit(|s| s.theme = None);
+        let (old, new) = settings.take_change().unwrap();
+        assert_ne!(waveform(&old), waveform(&new));
+    }
+
+    #[test]
+    fn picking_the_built_in_colours_with_the_mode_on_keeps_them() {
+        let (_dir, settings) = deuteranopia();
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, &settings);
+        for (index, hex) in ["#FF0000", "#00FF00", "#0000FF"].into_iter().enumerate() {
+            for message in [Select(Some(index)), EditHex(Some(hex.into())), Commit] {
+                pane.handle(
+                    SettingsMessage::Waveform(Palette(message)),
+                    &manager,
+                    &settings,
+                );
+            }
+        }
+        assert!(hand_set(&settings));
+        assert!(!editor(&pane).is_default());
+    }
+
     #[test]
     fn the_hand_set_note_shows_only_with_the_mode_on() {
         let (_dir, settings) = deuteranopia();

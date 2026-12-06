@@ -175,8 +175,9 @@ impl PaletteEditor {
         self.set_colors(stored.stops());
     }
 
+    /// Whether it shows its base, which a reset would give.
     pub fn is_default(&self) -> bool {
-        self.settings().is_none()
+        self.at_base()
     }
 
     /// What to save, or `None` while it shows its base (the defaults unless set).
@@ -184,7 +185,9 @@ impl PaletteEditor {
         if self.at_base() {
             return None;
         }
-        self.shown()
+        let (colors, positions, spreads) = (&self.colors, &self.positions, &self.spreads);
+        let pinned = || PaletteSettings::pinned(&self.palette, colors, positions, spreads);
+        self.shown().or_else(|| Some(pinned()))
     }
 
     /// What it shows, or `None` while that is the defaults.

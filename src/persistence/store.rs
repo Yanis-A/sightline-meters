@@ -221,8 +221,10 @@ impl SettingsManager {
             return;
         }
         // Under an overlay, the user's theme changes out of sight: nothing shown moves.
+        // What is shown is the edited theme resolved: an edit that removes a palette
+        // shows what lies under it (a recipe's, the colour vision mode's), not none.
         if shown && self.overlay.is_none() {
-            edit(&mut self.applied.theme);
+            self.applied.theme = theme.shown(self.data.colour_vision);
         } else {
             self.changed = true;
         }

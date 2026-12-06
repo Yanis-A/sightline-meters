@@ -112,6 +112,19 @@ impl PaletteSettings {
         })
     }
 
+    /// The state with every colour written out, even where it matches the defaults:
+    /// a choice made over other colours (a theme's, the colour vision mode's).
+    pub fn pinned(palette: &Palette, colors: &[Color], positions: &[f32], spreads: &[f32]) -> Self {
+        let [_, positions_differ, spreads_differ] =
+            Self::differences(palette, colors, positions, spreads);
+        Self::fit(
+            colors.iter().copied().map(Into::into).collect(),
+            positions_differ.then_some(positions),
+            spreads_differ.then_some(spreads),
+            palette,
+        )
+    }
+
     fn fit(
         mut stops: Vec<ColorSetting>,
         positions: Option<&[f32]>,
