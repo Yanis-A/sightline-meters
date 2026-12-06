@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Maika Namuo
 
+mod colour_vision;
 mod document;
 #[cfg(windows)]
 pub mod flstudio;
@@ -91,7 +92,8 @@ pub mod settings {
     pub use super::palette::PaletteSettings;
     pub use super::recipe::{ThemeRecipe, ThemeStyle};
     pub use super::schema::{
-        BarAlignment, BarHeight, MainWindowSettings, UiSettings, VisualFrameRate, clamp_bar_height,
+        BarAlignment, BarHeight, ColourVision, MainWindowSettings, UiSettings, VisualFrameRate,
+        clamp_bar_height,
     };
     pub use super::store::{SettingsHandle, Snapshot};
     pub use super::theme::{ThemeChoice, ThemeFile, ThemeName};
