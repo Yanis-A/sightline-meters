@@ -715,6 +715,7 @@ mod overlay_tests {
         let fl = ThemeFile::preset(&ThemeName::new("Blush").unwrap()).unwrap();
         handle.set_overlay(Some(fl));
         let (_, shown) = handle.take_change().unwrap();
-        assert_eq!(waveform_hexes(&shown), tritan);
+        // Blush is light, so it gets the light variant of the same set.
+        assert_eq!(waveform_hexes(&shown), ["#E07A8C", "#178A80", "#6E0F22"]);
     }
 }

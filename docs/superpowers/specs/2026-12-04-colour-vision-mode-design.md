@@ -78,8 +78,11 @@ sharing most colours; tritanopia needs its own)*. Rules for the sets:
   intensity reads even with no hue at all.
 - Loudness zones get lighter as the level rises, and the danger colour stands
   apart from the high zone for that type.
-- Colours work on dark and light backgrounds; on a light theme the ramp is the
-  light-background variant, as the theme does today (`HEAT_ON_LIGHT`).
+- On a light theme every field uses its light-background variant: the ramp, as the
+  theme does today (`HEAT_ON_LIGHT`), and the bands, zones and correlation colours,
+  which darken as they rise so the lightest never fades into the background
+  (added 2026-12-06 after the final review measured the high band and top zone at
+  0.05–0.12 from `#F4F4F2`; approved by the user).
 
 ### Proposed sets
 
@@ -93,6 +96,9 @@ one set; the setting still lists both, as games do *(my call)*.
 | Ramp (dark background) | transparent 0, `#00306F` .30, `#5A6A80` .55, `#C2B36A` .80, `#FFEE55` 1 | transparent 0, `#4A0E26` .30, `#B8283E` .58, `#F08878` .82, `#FFF0EC` 1 |
 | Loudness low / mid / high / danger | `#4A6A9A` `#7FA6D8` `#C9DCF2` `#FFB000` | `#5E6E78` `#9AAEB8` `#DDE6EA` `#E8364F` |
 | Correlation + / − | `#4C8DE0` `#E69F00` | `#2FB3C4` `#E8364F` |
+| Bands, light background | `#6FA8DC` `#C77700` `#1F3F80` | `#E07A8C` `#178A80` `#6E0F22` |
+| Loudness, light background | `#A3BAD8` `#5C82BC` `#26467A` `#E08A00` | `#A3B4BE` `#6C808C` `#34444E` `#D42A44` |
+| Correlation, light background | `#3F7FD0` `#C77700` | `#1F9AAB` `#D42A44` |
 
 Measured after each type's simulation (ΔE in Oklab), against today's palettes seen by
 the same type: correlation 0.10 → 0.33 (deuteranopia), loudness zones 0.10 → 0.18,
@@ -142,8 +148,7 @@ set by hand"), next to the existing reset to theme colours *(my call)*.
 - **Shape.** Each set fills a visual's palette in its own order and stop count; a
   ramp carries its own stop positions, spreads stay default.
 - **Light theme** is decided as the recipe decides it today (`is_light` on the
-  resolved background). Only the ramps have a light variant; bands, zones and
-  correlation colours work on both.
+  resolved background). Every field has a light variant (see the sets above).
 - **Oscilloscope.** Compared on the resolved colours: if channel 2 differs from
   channel 1, channel 2 becomes whichever of the set's band and correlation colours
   stays farthest from channel 1 under that type's simulation; channel 1 is never

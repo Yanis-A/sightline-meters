@@ -25,6 +25,11 @@ struct Set {
     zones: [Color; 4],
     /// Correlation positive and negative.
     correlation: [Color; 2],
+    /// The same on a light background, where they darken as they rise so the
+    /// lightest never fades into it.
+    bands_light: [Color; 3],
+    zones_light: [Color; 4],
+    correlation_light: [Color; 2],
 }
 
 // Protanopia and deuteranopia confuse the same colours, so they share a set.
@@ -47,6 +52,9 @@ const RED_GREEN: Set = Set {
     positions: [0.0, 0.30, 0.55, 0.80, 1.0],
     zones: [rgb(0x4A6A9A), rgb(0x7FA6D8), rgb(0xC9DCF2), rgb(0xFFB000)],
     correlation: [rgb(0x4C8DE0), rgb(0xE69F00)],
+    bands_light: [rgb(0x6FA8DC), rgb(0xC77700), rgb(0x1F3F80)],
+    zones_light: [rgb(0xA3BAD8), rgb(0x5C82BC), rgb(0x26467A), rgb(0xE08A00)],
+    correlation_light: [rgb(0x3F7FD0), rgb(0xC77700)],
 };
 
 const BLUE_YELLOW: Set = Set {
@@ -68,6 +76,9 @@ const BLUE_YELLOW: Set = Set {
     positions: [0.0, 0.30, 0.58, 0.82, 1.0],
     zones: [rgb(0x5E6E78), rgb(0x9AAEB8), rgb(0xDDE6EA), rgb(0xE8364F)],
     correlation: [rgb(0x2FB3C4), rgb(0xE8364F)],
+    bands_light: [rgb(0xE07A8C), rgb(0x178A80), rgb(0x6E0F22)],
+    zones_light: [rgb(0xA3B4BE), rgb(0x6C808C), rgb(0x34444E), rgb(0xD42A44)],
+    correlation_light: [rgb(0x1F9AAB), rgb(0xD42A44)],
 };
 
 fn set(vision: ColourVision) -> Option<&'static Set> {
@@ -171,20 +182,29 @@ pub fn recolour(
     base: &[Color],
 ) -> Option<(Vec<Color>, Vec<f32>)> {
     let set = set(vision)?;
-    let ramp = if light { set.ramp_light } else { set.ramp_dark };
+    let (ramp, bands, zones, correlation) = if light {
+        (
+            set.ramp_light,
+            set.bands_light,
+            set.zones_light,
+            set.correlation_light,
+        )
+    } else {
+        (set.ramp_dark, set.bands, set.zones, set.correlation)
+    };
     let mut colors = base.to_vec();
     let mut positions = Vec::new();
     match kind {
-        VisualKind::Waveform => colors = set.bands.to_vec(),
+        VisualKind::Waveform => colors = bands.to_vec(),
         VisualKind::Stereometer => {
-            colors[3..5].copy_from_slice(&set.correlation);
-            colors[5..8].copy_from_slice(&set.bands);
+            colors[3..5].copy_from_slice(&correlation);
+            colors[5..8].copy_from_slice(&bands);
         }
         VisualKind::Spectrogram | VisualKind::Spectrum => {
             colors[..5].copy_from_slice(&ramp);
             positions = set.positions.to_vec();
         }
-        VisualKind::Loudness => colors[1..5].copy_from_slice(&set.zones),
+        VisualKind::Loudness => colors[1..5].copy_from_slice(&zones),
         VisualKind::Oscilloscope => {
             let first = *base.first()?;
             let second = base.get(1)?;
@@ -193,7 +213,7 @@ pub fn recolour(
             }
             let seen = simulate(vision, first);
             let distance = |c: &&Color| oklab_distance(seen, simulate(vision, **c));
-            let candidates = set.bands.iter().chain(&set.correlation);
+            let candidates = bands.iter().chain(&correlation);
             let best = candidates.max_by(|a, b| distance(a).total_cmp(&distance(b)))?;
             colors[1] = Color {
                 a: second.a,
@@ -238,6 +258,32 @@ mod tests {
             }
             let [positive, negative] = set.correlation;
             assert!(oklab_distance(seen(positive), seen(negative)) >= 0.25);
+        }
+    }
+
+    #[test]
+    fn light_variants_stay_apart_and_off_a_light_background() {
+        let background = rgb(0xF4F4F2);
+        for vision in KINDS {
+            let set = set(vision).unwrap();
+            let seen = |c: Color| simulate(vision, c);
+            for (a, b) in pairs(&set.bands_light) {
+                assert!(oklab_distance(seen(a), seen(b)) >= 0.20, "{vision:?} bands");
+            }
+            for (a, b) in pairs(&set.zones_light) {
+                assert!(oklab_distance(seen(a), seen(b)) >= 0.15, "{vision:?} zones");
+            }
+            let [positive, negative] = set.correlation_light;
+            assert!(oklab_distance(seen(positive), seen(negative)) >= 0.24);
+            let all = set
+                .bands_light
+                .iter()
+                .chain(&set.zones_light)
+                .chain(&set.correlation_light);
+            for &color in all {
+                let distance = oklab_distance(seen(color), seen(background));
+                assert!(distance >= 0.15, "{vision:?} {color:?} on light");
+            }
         }
     }
 

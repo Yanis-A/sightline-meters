@@ -277,6 +277,12 @@ mod tests {
         assert_eq!(hexes(&shown, VisualKind::Spectrogram)[1], "#E8D36A");
         let dark = ThemeFile::default().shown(ColourVision::Protanopia);
         assert_eq!(hexes(&dark, VisualKind::Spectrogram)[1], "#00306F");
+        assert_eq!(
+            hexes(&shown, VisualKind::Waveform),
+            ["#6FA8DC", "#C77700", "#1F3F80"]
+        );
+        assert_eq!(hexes(&shown, VisualKind::Loudness)[3], "#26467A");
+        assert_eq!(hexes(&shown, VisualKind::Stereometer)[3], "#3F7FD0");
     }
 
     #[test]
