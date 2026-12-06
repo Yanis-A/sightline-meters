@@ -133,7 +133,7 @@ impl SettingsManager {
         Self {
             applied: Snapshot {
                 settings: data.clone(),
-                theme: theme.resolved(),
+                theme: theme.shown(data.colour_vision),
             },
             data,
             theme,
@@ -164,9 +164,10 @@ impl SettingsManager {
     pub fn theme(&self) -> &ThemeFile {
         &self.theme
     }
-    /// The theme as the visuals show it, with its recipe's palettes generated.
+    /// The theme as the visuals show it: its recipe's palettes generated, and the
+    /// colour vision mode laid over them.
     pub fn resolved_theme(&self) -> ThemeFile {
-        self.shown_theme().resolved()
+        self.shown_theme().shown(self.data.colour_vision)
     }
     /// Whether a theme shows over the user's own (FL Studio's, while FL is open).
     pub fn overlay_active(&self) -> bool {
@@ -309,7 +310,7 @@ impl SettingsManager {
         }
         let current = Snapshot {
             settings: self.data.clone(),
-            theme: self.shown_theme().resolved(),
+            theme: self.resolved_theme(),
         };
         Some((
             std::mem::replace(&mut self.applied, current.clone()),
@@ -660,5 +661,49 @@ mod overlay_tests {
         let (_, shown) = handle.take_change().unwrap();
         assert_eq!(shown.theme.background, None);
         assert!(handle.take_change().is_none());
+    }
+
+    fn waveform_hexes(snapshot: &Snapshot) -> Vec<String> {
+        let palette = snapshot
+            .theme
+            .palettes
+            .get(&crate::domain::visuals::VisualKind::Waveform);
+        palette
+            .map(|p| p.stops().map(crate::util::color::to_hex).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn changing_colour_vision_changes_the_shown_palettes() {
+        use crate::persistence::schema::ColourVision;
+        let dir = tempfile::tempdir().unwrap();
+        let handle = SettingsHandle::load_from(dir.path());
+        handle.edit(|s| s.colour_vision = ColourVision::Deuteranopia);
+        let (before, after) = handle.take_change().unwrap();
+        assert_eq!(waveform_hexes(&after), ["#2B5BB8", "#E69F00", "#A8DCF5"]);
+        assert_ne!(waveform_hexes(&before), waveform_hexes(&after));
+        assert_eq!(
+            waveform_hexes(&Snapshot {
+                settings: handle.borrow().data.clone(),
+                theme: handle.borrow().resolved_theme()
+            }),
+            waveform_hexes(&after)
+        );
+    }
+
+    #[test]
+    fn the_mode_survives_a_theme_change_and_the_fl_overlay() {
+        use crate::persistence::schema::ColourVision;
+        let tritan = ["#A51C30", "#1FA39A", "#F7C6D0"];
+        let dir = tempfile::tempdir().unwrap();
+        let handle = SettingsHandle::load_from(dir.path());
+        handle.edit(|s| s.colour_vision = ColourVision::Tritanopia);
+        handle.edit(|s| s.theme = ThemeName::new("Midnight blue"));
+        let (_, shown) = handle.take_change().unwrap();
+        assert_eq!(waveform_hexes(&shown), tritan);
+        let fl = ThemeFile::preset(&ThemeName::new("Blush").unwrap()).unwrap();
+        handle.set_overlay(Some(fl));
+        let (_, shown) = handle.take_change().unwrap();
+        assert_eq!(waveform_hexes(&shown), tritan);
     }
 }
