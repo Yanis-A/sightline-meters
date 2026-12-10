@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Maika Namuo
 
+use super::colour_vision;
 use super::document::Stored;
 use super::palette::{ColorSetting, PaletteSettings};
 use super::recipe::{self, ThemeRecipe};
+use super::schema::ColourVision;
 use super::{lossy, visuals::visual_map};
 use crate::domain::visuals::VisualKind;
-use crate::visuals::palettes::Palette;
+use crate::visuals::palettes::{BG_BASE, Palette};
+use iced::Color;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -83,6 +86,42 @@ impl ThemeFile {
             palettes,
             ..self.clone()
         }
+    }
+
+    /// What the visuals show with `vision`: the resolved theme, with the colours that
+    /// carry meaning replaced in every visual whose palette the theme does not set.
+    pub fn shown(&self, vision: ColourVision) -> ThemeFile {
+        let mut shown = self.resolved();
+        if vision == ColourVision::Typical {
+            return shown;
+        }
+        let background = shown.background.map_or(BG_BASE, Color::from);
+        let light = recipe::is_light(background);
+        for &kind in VisualKind::ALL {
+            if self.palettes.contains_key(&kind) {
+                continue;
+            }
+            let palette = Palette::for_kind(kind);
+            let generated: Vec<Color> = shown
+                .palettes
+                .get(&kind)
+                .map(|p| p.stops().collect())
+                .unwrap_or_default();
+            let base = if generated.is_empty() {
+                palette.defaults.to_vec()
+            } else {
+                generated
+            };
+            let Some((colors, positions)) = colour_vision::recolour(vision, kind, light, &base)
+            else {
+                continue;
+            };
+            match PaletteSettings::from_state(&palette, &colors, &positions, &[]) {
+                Some(recoloured) => shown.palettes.insert(kind, recoloured),
+                None => shown.palettes.remove(&kind),
+            };
+        }
+        shown
     }
 
     /// A ready-made theme, for a name no theme file takes.
@@ -164,7 +203,128 @@ impl ThemeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::Color;
+    use crate::util::color::to_hex;
+
+    fn hexes(theme: &ThemeFile, kind: VisualKind) -> Vec<String> {
+        let stops: Vec<Color> = theme
+            .palettes
+            .get(&kind)
+            .map(|p| p.stops().collect())
+            .unwrap_or_default();
+        let colors = if stops.is_empty() {
+            Palette::for_kind(kind).defaults.to_vec()
+        } else {
+            stops
+        };
+        colors.into_iter().map(to_hex).collect()
+    }
+
+    fn preset(name: &str) -> ThemeFile {
+        ThemeFile::preset(&ThemeName::new(name).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn typical_shows_exactly_the_resolved_theme() {
+        let mut themes = vec![ThemeFile::default()];
+        themes.extend(
+            super::recipe::presets()
+                .into_iter()
+                .map(|(name, _)| preset(name)),
+        );
+        for theme in themes {
+            assert_eq!(
+                theme.shown(ColourVision::Typical),
+                theme.resolved(),
+                "{:?}",
+                theme.name
+            );
+        }
+    }
+
+    #[test]
+    fn each_type_replaces_only_the_listed_fields() {
+        let shown = ThemeFile::default().shown(ColourVision::Deuteranopia);
+        let bands = ["#2B5BB8", "#E69F00", "#A8DCF5"];
+        assert_eq!(hexes(&shown, VisualKind::Waveform), bands);
+        let stereo = hexes(&shown, VisualKind::Stereometer);
+        assert_eq!(
+            stereo[..5],
+            ["#FFFFFF", "#1A1A1A", "#808080", "#4C8DE0", "#E69F00"]
+        );
+        assert_eq!(stereo[5..8], bands);
+        assert_eq!(stereo[8], "#80808040");
+        assert_eq!(
+            hexes(&shown, VisualKind::Loudness)[..6],
+            [
+                "#292929", "#4A6A9A", "#7FA6D8", "#C9DCF2", "#FFB000", "#F5EDC4"
+            ]
+        );
+        let spectrum = hexes(&shown, VisualKind::Spectrum);
+        assert_eq!(
+            spectrum[1..],
+            ["#00306F", "#5A6A80", "#C2B36A", "#FFEE55", "#FFFFFF"]
+        );
+        assert_eq!(hexes(&shown, VisualKind::Spectrogram)[4], "#FFEE55");
+        let mut positions = [0.0; 5];
+        let spectrogram = shown.palettes.get(&VisualKind::Spectrogram);
+        PaletteSettings::write_positions(spectrogram, &[0.0, 0.4, 0.68, 0.87, 1.0], &mut positions);
+        assert_eq!(positions, [0.0, 0.30, 0.55, 0.80, 1.0]);
+    }
+
+    #[test]
+    fn a_light_theme_gets_the_light_ramp() {
+        let shown = preset("Light").shown(ColourVision::Protanopia);
+        assert_eq!(hexes(&shown, VisualKind::Spectrogram)[1], "#E8D36A");
+        let dark = ThemeFile::default().shown(ColourVision::Protanopia);
+        assert_eq!(hexes(&dark, VisualKind::Spectrogram)[1], "#00306F");
+        assert_eq!(
+            hexes(&shown, VisualKind::Waveform),
+            ["#6FA8DC", "#C77700", "#1F3F80"]
+        );
+        assert_eq!(hexes(&shown, VisualKind::Loudness)[3], "#26467A");
+        assert_eq!(hexes(&shown, VisualKind::Stereometer)[3], "#3F7FD0");
+    }
+
+    #[test]
+    fn a_theme_palette_wins_even_with_only_positions() {
+        let palette = Palette::for_kind(VisualKind::Spectrogram);
+        let positions = PaletteSettings::from_state(
+            &palette,
+            palette.defaults,
+            &[0.0, 0.3, 0.6, 0.85, 1.0],
+            &[],
+        )
+        .unwrap();
+        let theme = ThemeFile {
+            palettes: BTreeMap::from([(VisualKind::Spectrogram, positions)]),
+            ..Default::default()
+        };
+        let kind = VisualKind::Spectrogram;
+        assert_eq!(
+            theme.shown(ColourVision::Tritanopia).palettes.get(&kind),
+            theme.shown(ColourVision::Typical).palettes.get(&kind)
+        );
+        assert_ne!(
+            hexes(&theme.shown(ColourVision::Tritanopia), VisualKind::Waveform),
+            hexes(&theme, VisualKind::Waveform)
+        );
+    }
+
+    #[test]
+    fn oscilloscope_channel_two_moves_only_when_it_differs() {
+        let kind = VisualKind::Oscilloscope;
+        let plain = ThemeFile::default();
+        assert_eq!(
+            hexes(&plain.shown(ColourVision::Deuteranopia), kind),
+            hexes(&plain.resolved(), kind)
+        );
+        let midnight = preset("Midnight blue");
+        let before = hexes(&midnight.resolved(), kind);
+        let after = hexes(&midnight.shown(ColourVision::Deuteranopia), kind);
+        assert_eq!(after[0], before[0]);
+        let set = ["#2B5BB8", "#E69F00", "#A8DCF5", "#4C8DE0"];
+        assert!(set.contains(&after[1].as_str()), "{after:?}");
+    }
 
     #[test]
     fn partial_themes_survive_saving() {

@@ -109,6 +109,7 @@ On top of OpenMeters:
 - Appearance and settings
   - Colour themes, ready-made or generated from a few colours, and FL
     Studio themes.
+  - A colour vision mode for protanopia, deuteranopia and tritanopia.
   - Configurable background colour.
   - Settings saved as editable JSON, reloaded live when edited by hand.
 
@@ -343,6 +344,14 @@ folder; both can be edited by hand and reload while the app runs.
 Create, generate and switch themes in **Appearance**. To share a theme,
 share its JSON file. With FL Studio installed, Appearance can also import
 its themes, or follow the one FL is using while it is open.
+
+**Colour vision** (in Appearance) adapts the colours that carry meaning
+for protanopia, deuteranopia or tritanopia: the low, mid and high bands,
+the spectrogram and spectrum ramp, the loudness zones and the
+correlation colours. The rest of the theme stays as it is, FL Studio's
+included, and the loudness peak line gets thicker when it reaches the
+danger zone. Colours you set by hand on a visual stay as they are;
+**Reset to defaults** in its colours brings the adapted ones back.
 
 ## Known limitations
 

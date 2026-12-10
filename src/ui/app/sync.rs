@@ -42,6 +42,7 @@ impl UiApp {
         let mut manager = self.visual_manager.borrow_mut();
         manager.apply_row(now.current_row(), same_row.then(|| was.current_row()));
         manager.apply_palettes(&new.theme, Some(&old.theme));
+        manager.set_colour_vision(now.colour_vision);
         drop(manager);
         let shown = |settings: &UiSettings| -> BTreeSet<_> {
             settings.current_row().shown().map(|i| i.id).collect()

@@ -21,6 +21,13 @@ pub fn clamp_bar_height(height: u32) -> BarHeight {
     BarHeight::must(height.clamp(BarHeight::MIN, BarHeight::MAX))
 }
 
+// Colours that stay apart for a type of colour blindness; typical keeps the theme's.
+crate::macros::choice_enum!(#[derive(Default)] pub enum ColourVision {
+    #[default] Typical => "Typical",
+    Protanopia => "Protanopia",
+    Deuteranopia => "Deuteranopia",
+    Tritanopia => "Tritanopia",
+});
 crate::macros::choice_enum!(#[derive(Default)] pub enum BarAlignment { Top => "Top", #[default] Bottom => "Bottom" });
 // This fork starts at 60 FPS: smooth for meters, and on a 144 Hz monitor it
 // takes less than half the CPU that matching the display does.
@@ -70,6 +77,7 @@ pub struct UiSettings {
     pub always_on_top: bool,
     /// Keep the theme in step with FL Studio's active theme (Windows).
     pub follow_fl_theme: bool,
+    pub colour_vision: ColourVision,
     pub main_window: MainWindowSettings,
     pub bar: BarSettings,
     pub capture_mode: CaptureMode,
@@ -130,7 +138,8 @@ impl Stored for UiSettings {
         lossy::nested(map, "bar", bar, scope, BarSettings::read_fields);
         out.bar.monitor.take_if(|name| name.is_empty());
         lossy::fields!(map, out, scope;
-            visual_frame_rate, decorations, always_on_top, follow_fl_theme, capture_mode,
+            visual_frame_rate, decorations, always_on_top, follow_fl_theme, colour_vision,
+            capture_mode,
             last_device_name,
             disabled_streams
         );
@@ -191,6 +200,17 @@ mod tests {
         assert_eq!(settings.row_mode(), RowMode::Window);
         assert_eq!(settings.current_row(), &settings.visuals.window);
         assert!(settings.current_row().instance(id).is_none());
+    }
+
+    #[test]
+    fn colour_vision_round_trips_and_unknown_reads_typical() {
+        assert_eq!(UiSettings::default().colour_vision, ColourVision::Typical);
+        let saved = load(serde_json::json!({ "colour_vision": "tritanopia" }));
+        assert_eq!(saved.colour_vision, ColourVision::Tritanopia);
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(json["colour_vision"], "tritanopia");
+        let unknown = load(serde_json::json!({ "colour_vision": "sepia" }));
+        assert_eq!(unknown.colour_vision, ColourVision::Typical);
     }
 
     #[test]

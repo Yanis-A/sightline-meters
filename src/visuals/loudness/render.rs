@@ -25,13 +25,21 @@ const GUIDE_LENGTH: f32 = 4.0;
 const GUIDE_THICKNESS: f32 = 1.0;
 const GUIDE_PADDING: f32 = 3.0;
 const THRESHOLD_THICKNESS: f32 = 1.5;
-const PEAK_THICKNESS: f32 = 2.0;
+pub const PEAK_THICKNESS: f32 = 2.0;
+
+/// The peak-hold line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PeakLine {
+    pub db: f32,
+    pub color: [f32; 4],
+    pub thickness: f32,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct MeterFill {
     pub db: f32,
     pub segments: [(f32, [f32; 4]); 4],
-    pub peak: Option<(f32, [f32; 4])>,
+    pub peak: Option<PeakLine>,
 }
 
 pub type Wick = ([f32; 2], [f32; 4]);
@@ -162,8 +170,9 @@ impl LoudnessParams {
                     }
                 }
 
-                if let Some((db, color)) = fill.peak {
-                    vertices.push(hline(sx0, sx1, y_of(db), PEAK_THICKNESS, color));
+                if let Some(peak) = fill.peak {
+                    let y = y_of(peak.db);
+                    vertices.push(hline(sx0, sx1, y, peak.thickness, peak.color));
                 }
             }
 

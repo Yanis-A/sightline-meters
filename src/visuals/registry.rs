@@ -5,7 +5,9 @@ use super::{loudness, oscilloscope, spectrogram, spectrum, stereometer, waveform
 use crate::domain::visuals::{InstanceId, VisualKind};
 use crate::{
     dsp::{AudioBlock, AudioFormat},
-    persistence::settings::{PaletteSettings, ThemeFile, VisualConfig, VisualRow, WidthBasis},
+    persistence::settings::{
+        ColourVision, PaletteSettings, ThemeFile, VisualConfig, VisualRow, WidthBasis,
+    },
     util::set_if_changed,
 };
 use iced::Element;
@@ -247,6 +249,7 @@ crate::macros::default_struct! {
     pub(crate) struct VisualManager {
         entries: Vec<Entry> = Vec::new(),
         format_generation: Option<u64> = None,
+        colour_vision: ColourVision = ColourVision::Typical,
     }
 }
 impl VisualManager {
@@ -335,6 +338,20 @@ impl VisualManager {
                 .unwrap_or_else(|| default_width_basis(instance.kind));
             self.entries.push(current);
         }
+        self.show_colour_vision();
+    }
+    /// Draws what only colour told apart another way too, while `vision` is not typical.
+    pub fn set_colour_vision(&mut self, vision: ColourVision) {
+        self.colour_vision = vision;
+        self.show_colour_vision();
+    }
+    fn show_colour_vision(&mut self) {
+        let on = self.colour_vision != ColourVision::Typical;
+        for entry in &self.entries {
+            if let VisualContent::Loudness(state) = &entry.slot.content {
+                state.borrow_mut().set_emphasise_danger(on);
+            }
+        }
     }
     /// Palettes equal in `previous` are kept, so a drag previewed elsewhere stays shown.
     pub fn apply_palettes(&mut self, theme: &ThemeFile, previous: Option<&ThemeFile>) {
@@ -405,6 +422,31 @@ mod tests {
             .borrow()
             .visual_params(iced::Rectangle::with_size(iced::Size::new(100.0, 100.0)));
         params.map(|params| params.mode)
+    }
+
+    fn emphasis(manager: &VisualManager) -> Vec<bool> {
+        manager
+            .slots()
+            .filter_map(|slot| match &slot.content {
+                VisualContent::Loudness(state) => Some(state.borrow().emphasise_danger),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_colour_vision_setting_reaches_loudness() {
+        use crate::persistence::settings::ColourVision;
+        let mut manager = VisualManager::default();
+        manager.apply_row(&row(&[(1, VisualKind::Loudness)]), None);
+        assert_eq!(emphasis(&manager), [false]);
+        manager.set_colour_vision(ColourVision::Protanopia);
+        assert_eq!(emphasis(&manager), [true]);
+        let two = row(&[(1, VisualKind::Loudness), (2, VisualKind::Loudness)]);
+        manager.apply_row(&two, None);
+        assert_eq!(emphasis(&manager), [true, true]);
+        manager.set_colour_vision(ColourVision::Typical);
+        assert_eq!(emphasis(&manager), [false, false]);
     }
 
     #[test]

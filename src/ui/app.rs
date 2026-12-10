@@ -348,6 +348,7 @@ impl UiApp {
         let mut manager = VisualManager::default();
         manager.apply_row(data.current_row(), None);
         manager.apply_palettes(&settings_handle.borrow().resolved_theme(), None);
+        manager.set_colour_vision(data.colour_vision);
         let visuals_page = VisualsPage::new(settings_handle.clone());
         let visual_manager = Rc::new(RefCell::new(manager));
         let reader = audio

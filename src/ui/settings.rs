@@ -9,7 +9,7 @@ mod stereometer;
 pub(in crate::ui) mod waveform;
 
 use crate::domain::visuals::{InstanceId, RowMode, VisualKind};
-use crate::persistence::settings::{PaletteSettings, SettingsHandle, VisualConfig};
+use crate::persistence::settings::{ColourVision, PaletteSettings, SettingsHandle, VisualConfig};
 use crate::ui::theme::Palette;
 use crate::ui::widgets::SliderRange;
 use crate::ui::widgets::palette_editor::{PaletteChange, PaletteEditor, PaletteEvent};
@@ -71,7 +71,11 @@ macro_rules! settings_modules {
                 let settings = settings.borrow();
                 let instance = settings.data.visuals.row(mode).instance(id)?;
                 let kind = instance.kind;
-                let palette = load_palette(kind, settings.theme().palettes.get(&kind));
+                let base = settings.base_palette(kind);
+                let stored = settings.theme().palettes.get(&kind);
+                let mut palette = load_palette(kind, base.as_ref(), stored);
+                let mode_on = settings.data.colour_vision != ColourVision::Typical;
+                palette.set_note((mode_on && stored.is_some()).then_some(HAND_SET_NOTE));
                 let panel = match instance.config {
                     $(VisualConfig::$variant(config) => Panel::$variant($module::create(config, palette)),)+
                 };
@@ -135,9 +139,10 @@ macro_rules! settings_modules {
                             });
                         }
                         if let Some(change) = change {
-                            let palette = pane.palette.settings();
-                            let palette = palette.as_ref();
-                            show_palette(VisualKind::$variant, palette, change, manager, settings);
+                            let saved = pane.palette.settings();
+                            let shown = pane.palette.shown();
+                            let palettes = (saved.as_ref(), shown.as_ref());
+                            show_palette(VisualKind::$variant, palettes, change, manager, settings);
                         }
                     })+
                     _ => {}
@@ -156,22 +161,31 @@ settings_modules! {
     waveform => Waveform,
 }
 
-fn load_palette(kind: VisualKind, stored: Option<&PaletteSettings>) -> PaletteEditor {
+const HAND_SET_NOTE: &str = "Colour vision mode does not apply: these colours are set by hand.";
+
+/// An editor showing `stored` over `base`, what the visual shows without it.
+fn load_palette(
+    kind: VisualKind,
+    base: Option<&PaletteSettings>,
+    stored: Option<&PaletteSettings>,
+) -> PaletteEditor {
     let mut editor = PaletteEditor::new(Palette::for_kind(kind));
+    editor.set_base(base);
     if let Some(stored) = stored {
         editor.load(stored);
     }
     editor
 }
 
+/// Shows `shown` and, on `Save`, keeps `saved` (`None`: nothing set by hand).
 fn show_palette(
     kind: VisualKind,
-    palette: Option<&PaletteSettings>,
+    (palette, shown): (Option<&PaletteSettings>, Option<&PaletteSettings>),
     change: PaletteChange,
     manager: &VisualManagerHandle,
     settings: &SettingsHandle,
 ) {
-    manager.borrow_mut().apply_palette(kind, palette);
+    manager.borrow_mut().apply_palette(kind, shown);
     if change == PaletteChange::Save {
         settings.edit_theme(|theme| {
             match palette {
@@ -333,6 +347,7 @@ use {settings_messages, settings_pane, settings_view};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persistence::settings::ColourVision;
     use crate::ui::widgets::palette_editor::{HsvEdit::Alpha, PaletteEvent::*};
     use waveform::Message::{Palette, ScrollSpeed};
 
@@ -426,6 +441,160 @@ mod tests {
         let settings = settings.borrow();
         let instance = settings.data.current_row().instance(id).unwrap();
         assert_eq!(instance.config, other);
+    }
+
+    const DEUTAN_BANDS: [&str; 3] = ["#2B5BB8", "#E69F00", "#A8DCF5"];
+
+    fn deuteranopia() -> (tempfile::TempDir, SettingsHandle) {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = SettingsHandle::load_from(dir.path());
+        settings.edit(|s| s.colour_vision = ColourVision::Deuteranopia);
+        (dir, settings)
+    }
+
+    fn editor(pane: &ActiveSettings) -> &crate::ui::widgets::palette_editor::PaletteEditor {
+        match &pane.panel {
+            Panel::Waveform(pane) => &pane.palette,
+            _ => unreachable!(),
+        }
+    }
+
+    fn hexes(colors: impl IntoIterator<Item = iced::Color>) -> Vec<String> {
+        colors.into_iter().map(crate::util::color::to_hex).collect()
+    }
+
+    fn hand_set(settings: &SettingsHandle) -> bool {
+        settings
+            .borrow()
+            .theme()
+            .palettes
+            .contains_key(&VisualKind::Waveform)
+    }
+
+    #[test]
+    fn the_editor_starts_from_the_mode_colours() {
+        let (_dir, settings) = deuteranopia();
+        let pane = open(VisualKind::Waveform, &settings);
+        assert_eq!(hexes(editor(&pane).colors().iter().copied()), DEUTAN_BANDS);
+        assert!(editor(&pane).is_default());
+    }
+
+    #[test]
+    fn changing_another_setting_never_saves_the_mode_colours() {
+        let (_dir, settings) = deuteranopia();
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, &settings);
+        pane.handle(
+            SettingsMessage::Waveform(ScrollSpeed(123.0)),
+            &manager,
+            &settings,
+        );
+        pane.commit_edits(&manager, &settings);
+        assert!(!hand_set(&settings));
+    }
+
+    #[test]
+    fn a_colour_edit_with_the_mode_on_is_kept_and_reset_brings_the_mode_back() {
+        let (_dir, settings) = deuteranopia();
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, &settings);
+        let mut send =
+            |message| pane.handle(SettingsMessage::Waveform(message), &manager, &settings);
+        send(Palette(Select(Some(0))));
+        send(Palette(Adjust(Alpha(0.5))));
+        send(Palette(Commit));
+        send(ScrollSpeed(123.0));
+        assert!(hand_set(&settings));
+        send(Palette(Reset));
+        assert!(!hand_set(&settings));
+        let shown = settings.borrow().resolved_theme();
+        let stops = shown.palettes.get(&VisualKind::Waveform).unwrap().stops();
+        assert_eq!(hexes(stops), DEUTAN_BANDS);
+        assert_eq!(hexes(editor(&pane).colors().iter().copied()), DEUTAN_BANDS);
+    }
+
+    fn edit_then_reset(settings: &SettingsHandle) {
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, settings);
+        let mut send =
+            |message| pane.handle(SettingsMessage::Waveform(message), &manager, settings);
+        send(Palette(Select(Some(0))));
+        send(Palette(Adjust(Alpha(0.5))));
+        send(Palette(Commit));
+        send(Palette(Reset));
+    }
+
+    fn waveform(snapshot: &crate::persistence::settings::Snapshot) -> Option<PaletteSettings> {
+        snapshot.theme.palettes.get(&VisualKind::Waveform).cloned()
+    }
+
+    #[test]
+    fn after_a_reset_turning_the_mode_off_redraws_the_visual() {
+        let (_dir, settings) = deuteranopia();
+        settings.take_change();
+        edit_then_reset(&settings);
+        settings.edit(|s| s.colour_vision = ColourVision::Typical);
+        let (old, new) = settings.take_change().unwrap();
+        assert_ne!(waveform(&old), waveform(&new));
+    }
+
+    #[test]
+    fn after_a_reset_leaving_a_recipe_theme_redraws_the_visual() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = SettingsHandle::load_from(dir.path());
+        settings.edit(|s| s.theme = crate::persistence::settings::ThemeName::new("Midnight blue"));
+        settings.take_change();
+        edit_then_reset(&settings);
+        settings.edit(|s| s.theme = None);
+        let (old, new) = settings.take_change().unwrap();
+        assert_ne!(waveform(&old), waveform(&new));
+    }
+
+    #[test]
+    fn picking_the_built_in_colours_with_the_mode_on_keeps_them() {
+        let (_dir, settings) = deuteranopia();
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, &settings);
+        for (index, hex) in ["#FF0000", "#00FF00", "#0000FF"].into_iter().enumerate() {
+            for message in [Select(Some(index)), EditHex(Some(hex.into())), Commit] {
+                pane.handle(
+                    SettingsMessage::Waveform(Palette(message)),
+                    &manager,
+                    &settings,
+                );
+            }
+        }
+        assert!(hand_set(&settings));
+        assert!(!editor(&pane).is_default());
+    }
+
+    #[test]
+    fn the_hand_set_note_shows_only_with_the_mode_on() {
+        let (_dir, settings) = deuteranopia();
+        let manager = VisualManagerHandle::default();
+        let mut pane = open(VisualKind::Waveform, &settings);
+        pane.handle(
+            SettingsMessage::Waveform(Palette(Select(Some(0)))),
+            &manager,
+            &settings,
+        );
+        pane.handle(
+            SettingsMessage::Waveform(Palette(Adjust(Alpha(0.5)))),
+            &manager,
+            &settings,
+        );
+        pane.handle(
+            SettingsMessage::Waveform(Palette(Commit)),
+            &manager,
+            &settings,
+        );
+        let note = "Colour vision mode does not apply: these colours are set by hand.";
+        assert_eq!(
+            editor(&open(VisualKind::Waveform, &settings)).note(),
+            Some(note)
+        );
+        settings.edit(|s| s.colour_vision = ColourVision::Typical);
+        assert_eq!(editor(&open(VisualKind::Waveform, &settings)).note(), None);
     }
 
     #[test]

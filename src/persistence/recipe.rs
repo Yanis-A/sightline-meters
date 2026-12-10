@@ -83,7 +83,7 @@ fn luminance(color: Color) -> f32 {
     0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
 }
 
-fn is_light(color: Color) -> bool {
+pub(super) fn is_light(color: Color) -> bool {
     luminance(color) > 0.4
 }
 
