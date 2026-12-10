@@ -603,10 +603,12 @@ impl LayoutStore {
             .map_err(io)?;
 
         let plain = self.dir.join(format!("{}.json", file_stem(to)));
+        // The folder lists a file under its spelling on disk, which on Windows may
+        // differ from `plain` in case alone: compare as the file system does.
         let holds_key = |path: &Path| {
             self.read_own()
                 .iter()
-                .any(|other| other.key == key && other.path == path)
+                .any(|other| other.key == key && same_file(&other.path, path))
         };
         let target = match fs::symlink_metadata(&plain) {
             // Free, or the file itself under another case (Windows).
@@ -621,7 +623,8 @@ impl LayoutStore {
 
         let mut result = Ok(());
         for other in self.read_own() {
-            if other.key != key || other.path == target {
+            // Never the respelled file itself, whatever case the folder gives it.
+            if other.key != key || same_file(&other.path, &target) {
                 continue;
             }
             if let Err(err) = fs::remove_file(&other.path) {
@@ -711,13 +714,11 @@ impl LayoutStore {
     }
 }
 
-/// Whether two paths name one file: on Windows, file names ignore case.
+/// Whether two paths name one file: on Windows, file names ignore case, accented
+/// letters included.
 fn same_file(a: &Path, b: &Path) -> bool {
-    a == b
-        || (cfg!(windows)
-            && a.as_os_str()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy()))
+    let folded = |path: &Path| path.as_os_str().to_string_lossy().to_lowercase();
+    a == b || (cfg!(windows) && folded(a) == folded(b))
 }
 
 /// `name` made into a file stem Windows accepts.
@@ -1198,6 +1199,48 @@ mod tests {
         assert_eq!(files[0].file_name().unwrap(), "Reel EDM.json");
         let found = store.find("reel edm").unwrap();
         assert_eq!(found.layout.name.as_str(), "Reel EDM");
+    }
+
+    /// The newest copy is a numbered file while an older one already sits at the plain
+    /// name in another case: on Windows that older file is the plain name, and the
+    /// numbered copy must take its place rather than move on to " (3)".
+    #[test]
+    fn respelling_from_a_numbered_copy_ends_at_the_plain_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LayoutStore::new(dir.path());
+        let value = serde_json::to_value(bar_layout("reel edm")).unwrap();
+        let plain = write_layout(&store, "reel edm.json", &value);
+        let numbered = write_layout(&store, "reel edm (2).json", &value);
+        let now = SystemTime::now();
+        set_modified(&plain, now - Duration::from_secs(60));
+        set_modified(&numbered, now);
+
+        let from = LayoutName::new("reel edm").unwrap();
+        let to = LayoutName::new("Reel EDM").unwrap();
+        assert_eq!(store.rename(&from, &to), Ok(()));
+
+        let files = files_in(&store.dir);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].file_name().unwrap(), "Reel EDM.json");
+        let found = store.find("reel edm").unwrap();
+        assert_eq!(found.layout.name.as_str(), "Reel EDM");
+    }
+
+    #[test]
+    fn respelling_an_accented_name_changes_its_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LayoutStore::new(dir.path());
+        store.save(&bar_layout("réglage été")).unwrap();
+
+        let from = LayoutName::new("réglage été").unwrap();
+        let to = LayoutName::new("RÉGLAGE ÉTÉ").unwrap();
+        assert_eq!(store.rename(&from, &to), Ok(()));
+
+        let files = files_in(&store.dir);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].file_name().unwrap(), "RÉGLAGE ÉTÉ.json");
+        let found = store.find("réglage été").unwrap();
+        assert_eq!(found.layout.name.as_str(), "RÉGLAGE ÉTÉ");
     }
 
     #[test]
